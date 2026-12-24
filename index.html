@@ -23,6 +23,7 @@
 [data-source="1"]{--led:light-dark(#1559c4,#6ea8ff)}
 [data-source="2"]{--led:light-dark(#8f5200,#f2b04a)}
 [data-source="3"]{--led:light-dark(#0b6b4b,#52cf9f)}
+html{scroll-padding-bottom:90px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -200,7 +201,7 @@ footer{color:var(--soft);font-size:13px;margin-top:18px} footer a{color:inherit}
       </div>
     </details>
   </section>
-  <footer><span class="kbd">Clavier : ↑ ↓ volume, M muet, 1 2 3 entrée, E égaliseur, Espace lecture. </span>Projet non officiel, protocole issu de <a href="https://github.com/frangiac0/edifier-r990bt-control">edifier-r990bt-control</a> (MIT).</footer>
+  <footer><span id="build"></span><span class="kbd">Clavier : ↑ ↓ volume, M muet, 1 2 3 entrée, E égaliseur, Espace lecture. </span>Projet non officiel, protocole issu de <a href="https://github.com/frangiac0/edifier-r990bt-control">edifier-r990bt-control</a> (MIT).</footer>
 </main>
 <nav id="tabs" aria-label="Rubriques">
   <button data-go="a"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13V8"/></svg>Contrôle</button>
@@ -212,6 +213,11 @@ footer{color:var(--soft);font-size:13px;margin-top:18px} footer a{color:inherit}
 <div id="toast" role="alert" hidden></div>
 
 <script>
+// Si l'appli plante au démarrage, on l'affiche au lieu de laisser des boutons muets.
+window.addEventListener("error",function(e){var s=document.getElementById("status");if(s)s.textContent="Erreur : "+(e.message||"inconnue")+(e.lineno?" (ligne "+e.lineno+")":"");});
+</script>
+<script>
+(() => { // portée isolée : certains navigateurs injectent leurs propres variables
 "use strict";
 /* ===== 1. Cœur protocole (aucune dépendance au navigateur) ===== */
 const Proto = (() => {
@@ -253,8 +259,8 @@ const within = (p,ms,msg) => { let t; return Promise.race([p,new Promise((_,no) 
 
 async function openBluetooth(dev, onData, onLost) {
   let closed=false, ready=false;
-  const gone = () => { dev.removeEventListener("gattserverdisconnected",gone); if (!closed && ready) onLost(); closed=true; };
-  dev.addEventListener("gattserverdisconnected",gone);
+  const gone = () => { dev.removeEventListener?.("gattserverdisconnected",gone); if (!closed && ready) onLost(); closed=true; };
+  dev.addEventListener?.("gattserverdisconnected",gone);
   try {
     return await within((async () => {
       const server=await dev.gatt.connect();
@@ -262,15 +268,15 @@ async function openBluetooth(dev, onData, onLost) {
       try { svc=await server.getPrimaryService(UUID.svc); } catch (e) {
         throw new Error(dev.gatt.connected ? "cet appareil n'a pas le service de contrôle de la R990BT" : "la liaison a coupé"); }
       const w=await svc.getCharacteristic(UUID.write), n=await svc.getCharacteristic(UUID.notify);
-      n.addEventListener("characteristicvaluechanged",e => { if (closed) return; const v=e.target.value; onData(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)); });
+      n.addEventListener("characteristicvaluechanged",e => { if (closed) return; const v=e.target?.value||n.value; if (v) onData(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)); });
       await n.startNotifications();
       ready=true;
       return {
-        async send(bytes) { for (let i=0;i<bytes.length;i+=20) { const p=bytes.slice(i,i+20); await (w.properties.write ? w.writeValueWithResponse(p) : w.writeValueWithoutResponse(p)); } },
-        close() { closed=true; dev.removeEventListener("gattserverdisconnected",gone); dev.gatt.disconnect(); }
+        async send(bytes) { for (let i=0;i<bytes.length;i+=20) { const p=bytes.slice(i,i+20); await (w.properties?.write!==false ? (w.writeValueWithResponse||w.writeValue).call(w,p) : (w.writeValueWithoutResponse||w.writeValue).call(w,p)); } },
+        close() { closed=true; dev.removeEventListener?.("gattserverdisconnected",gone); dev.gatt.disconnect(); }
       };
     })(),20000,"l'enceinte ne répond pas");
-  } catch (e) { closed=true; dev.removeEventListener("gattserverdisconnected",gone); try { dev.gatt.disconnect(); } catch {} throw e; }
+  } catch (e) { closed=true; dev.removeEventListener?.("gattserverdisconnected",gone); try { dev.gatt.disconnect(); } catch {} throw e; }
 }
 
 function openDemo(onData, onLost) {
@@ -414,6 +420,10 @@ async function lost() {
 
 async function connect() {
   demo=false; let asked=false;
+  for (let i=0;i<6 && !navigator.bluetooth;i++) { status("Recherche du Bluetooth…"); await sleep(150); }
+  seeBle();
+  if (!navigator.bluetooth) { const ios=/iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent);
+    return stop(ios?"Ce navigateur n'a pas le Bluetooth web. Sur iPhone, ouvre cette page dans l'appli Bluefy.":"Ce navigateur n'a pas le Bluetooth web. Utilise Chrome ou Edge."); }
   try {
     if (!device && navigator.bluetooth.getDevices) { try { device=(await navigator.bluetooth.getDevices())[0]||null; } catch {} }
     if (device && !connect.again) { asked=true; await start((a,b) => openBluetooth(device,a,b)); }
@@ -425,9 +435,9 @@ async function connect() {
   } catch (err) {
     log("!",(err.name||"")+" "+(err.message||err));
     if (asked) connect.again=true;    // au prochain essai, on repasse par la liste
-    const none=/adapter|globally disabled/i.test(err.message);
+    const none=/adapter|globally disabled/i.test(String(err?.message));
     stop(none?"Bluetooth coupé ou absent sur cet appareil." : err.name==="NotFoundError"?"Aucune enceinte choisie." :
-      err.name==="SecurityError"||err.name==="NotAllowedError"?"Le navigateur a bloqué le Bluetooth pour cette page." : "Échec : "+(err.name==="NetworkError"?"l'enceinte est hors de portée ou déjà reliée à une autre appli":err.message)+".");
+      err.name==="SecurityError"||err.name==="NotAllowedError"?"Le navigateur a bloqué le Bluetooth pour cette page." : "Échec : "+(err.name==="NetworkError"?"l'enceinte est hors de portée ou déjà reliée à une autre appli":(err?.message||String(err)))+".");
   }
 }
 
@@ -670,9 +680,10 @@ document.addEventListener("keydown",e => {
 });
 document.addEventListener("visibilitychange",() => { if (document.hidden) return; if (live()) { if (!demo && device && !device.gatt.connected) { link?.close(); lost(); } else poll(); } else if (resume && S.phase==="off") { resume=false; connect(); } });
 buildDial(); buildEq(); tab("a");
-if (!navigator.bluetooth) { $("connect").disabled=true; $("lead").textContent="Ce navigateur ne sait pas piloter le Bluetooth. Ouvre cette page dans Chrome ou Edge sur PC, Chrome sur Android, ou Bluefy sur iPhone."; }
+const seeBle=() => $("build").textContent="Version 3, Bluetooth web "+(navigator.bluetooth?"disponible":"absent")+". "; seeBle(); setTimeout(seeBle,3000);
 status("Non connectée");
 if (location.protocol.startsWith("http")) { for (const [r,h] of [["manifest","manifest.webmanifest"],["icon","icon-192.png"],["apple-touch-icon","icon-192.png"]]) { const l=document.createElement("link"); l.rel=r; l.href=h; document.head.append(l); } navigator.serviceWorker?.register("sw.js").catch(() => {}); }
+})(); // fin portée isolée
 </script>
 </body>
 </html>
