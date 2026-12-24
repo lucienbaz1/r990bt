@@ -1,0 +1,678 @@
+<!doctype html>
+<!--
+  R990BT, télécommande libre pour Edifier R990BT (Web Bluetooth, sans serveur ni compte).
+  Licence MIT. Protocole et décodeur de trames d'après frangiac0/edifier-r990bt-control
+  (MIT, Copyright (c) 2026 frangiac0). Projet non officiel, sans lien avec Edifier.
+-->
+<html lang="fr" data-source="0" data-tab="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dfe3e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b2023" media="(prefers-color-scheme: dark)">
+<title>R990BT</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#dfe3e4,#1b2023); --panel:light-dark(#eef0f0,#242a2e); --well:light-dark(#d2d7d9,#14181a);
+  --ink:light-dark(#1a2125,#e6eaeb); --soft:light-dark(#4f5b62,#9eabb1); --line:light-dark(#bcc4c7,#3a4348);
+  --led:light-dark(#5d686d,#8b979c); --on:light-dark(#fff,#101416); --bad:light-dark(#a62b21,#ff8f83);
+  --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+}
+/* La couleur suit l'entrée active, comme la LED de l'enceinte. */
+[data-source="1"]{--led:light-dark(#1559c4,#6ea8ff)}
+[data-source="2"]{--led:light-dark(#8f5200,#f2b04a)}
+[data-source="3"]{--led:light-dark(#0b6b4b,#52cf9f)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1020px;margin:0 auto;padding:18px 16px calc(28px + env(safe-area-inset-bottom))}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:hover:not(:disabled){border-color:var(--soft)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+button.fill,button[aria-pressed="true"]{background:var(--led);border-color:var(--led);color:var(--on);font-weight:600}
+button.bare{background:none;border-color:transparent;color:var(--soft);text-decoration:underline;text-underline-offset:3px;padding:8px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.lamp{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
+.live .lamp{background:var(--led)} .busy .lamp{background:var(--led);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+header h1{font:600 20px/1.2 var(--num);margin:0;overflow-wrap:anywhere}
+#status{margin:0;color:var(--soft);font-size:14px}
+header .grow{flex:1;min-width:170px}
+section{background:var(--panel);border-radius:12px;padding:18px}
+h2{font:600 17px/1.2 var(--num);margin:0}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-bottom:8px}
+.grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.stack{display:grid;gap:14px;align-content:start;min-width:0}
+@media(min-width:820px){.grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.three button,.four button{padding:8px 4px}
+@media(max-width:400px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#welcome{margin-bottom:14px;display:grid;gap:12px;justify-items:start}
+#welcome p{margin:0;max-width:62ch} #welcome ul{margin:0;padding-left:20px;color:var(--soft);max-width:62ch}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* molette */
+.knob{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;align-items:center;gap:6px;margin-top:14px}
+.knob>button{width:52px;height:52px;border-radius:50%;font-size:24px;padding:0}
+#dial{width:100%;max-width:270px;justify-self:center;display:block;touch-action:none;cursor:grab}
+#dial:active{cursor:grabbing}
+#dial .cap{fill:var(--well)} #dial .tick{stroke:var(--line);stroke-width:4;stroke-linecap:round} #dial .tick.lit{stroke:var(--led)}
+#dial .mark{stroke:var(--led);stroke-width:7;stroke-linecap:round}
+#dial .n{font:600 76px var(--num);fill:var(--ink);text-anchor:middle} #dial .u{font:15px var(--num);fill:var(--soft);text-anchor:middle}
+#mute{display:block;margin:6px auto 0}
+#track{margin:0 0 10px;overflow-wrap:anywhere} #track b{display:block} #track span{color:var(--soft);font-size:14px}
+.media button{padding:8px} .media svg{width:22px;height:22px;display:block;margin:auto;fill:currentColor}
+/* égaliseur */
+#eqbox{background:var(--well);border-radius:10px;margin:12px 0;padding:6px}
+#eq{width:100%;display:block;touch-action:pan-y}
+#eq .g{stroke:var(--line);stroke-width:1} #eq .z{stroke:var(--soft);stroke-width:1;stroke-dasharray:4 5}
+#eq .c{fill:none;stroke:var(--led);stroke-width:3.5;stroke-linecap:round} #eq.idle .c{stroke:var(--soft)}
+#eq text{font:14px var(--num);fill:var(--soft);text-anchor:middle} #eq text.v{fill:var(--ink);font-weight:600;font-size:15px}
+#eq .h{cursor:ns-resize;touch-action:none;outline:none} #eq .h circle.d{fill:var(--panel);stroke:var(--led);stroke-width:4}
+#eq.idle .h circle.d{stroke:var(--soft)} #eq .h:focus-visible circle.d{fill:var(--led)} #eq .h .hit{fill:transparent}
+.hint{color:var(--soft);font-size:14px;margin:0}
+select,input[type=text]{background:var(--well);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 10px;width:100%;min-width:0}
+.profile{display:flex;gap:8px;flex-wrap:wrap} .profile select{flex:1 1 150px;width:auto}
+#scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#scenes button{text-align:left;width:100%;overflow-wrap:anywhere} #scenes small{display:block;color:var(--soft)}
+#scenes .del{color:var(--bad)}
+details summary{cursor:pointer;font:600 17px/1.2 var(--num);min-height:44px;display:flex;align-items:center}
+details summary::before{content:"+";width:22px;font-size:22px} details[open] summary::before{content:"–"}
+.set{display:grid;gap:16px;padding-top:6px} .set label{display:grid;gap:4px;font-size:14px;color:var(--soft)} .set label input{color:var(--ink);font-size:16px}
+.inline{display:flex;gap:8px;align-items:end} .inline label{flex:1;min-width:0}
+.check{display:flex!important;grid-template-columns:none;align-items:center;gap:10px!important;min-height:44px;font-size:16px!important;color:var(--ink)!important}
+.check input{width:22px;height:22px;accent-color:var(--led);flex:none}
+#log{background:var(--well);border-radius:8px;padding:10px;margin:0;height:220px;overflow:auto;font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#tabs{display:none}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 14px}
+.sub{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px} .sub button{justify-self:start}
+#cal svg{width:100%;display:block;background:var(--well);border-radius:10px;margin:12px 0} #cal ol{margin:0 0 14px;padding-left:20px} #cal li{margin-bottom:6px}
+#cal .g{stroke:var(--line)} #cal .m{fill:none;stroke:var(--soft);stroke-width:2.5;stroke-dasharray:6 5} #cal .p{fill:none;stroke:var(--led);stroke-width:3.5} #cal text{font:13px var(--num);fill:var(--soft);text-anchor:middle}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--soft)} .key i{display:inline-block;width:22px;border-top:3px solid var(--led);vertical-align:middle;margin-right:6px} .key i.m{border-top:3px dashed var(--soft)}
+progress{width:100%;height:10px;accent-color:var(--led)}
+@media(max-width:819px){
+  main{padding-top:12px;padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  header{margin-bottom:12px} section{padding:14px} .grid,.stack{gap:10px}
+  .off #controls{display:none} .off~#tabs{display:none!important}
+  main:not(.off) section[data-t]{display:none}
+  [data-tab="a"] section[data-t="a"],[data-tab="b"] section[data-t="b"],[data-tab="c"] section[data-t="c"]{display:block!important}
+  [data-tab="a"] section[data-t][hidden]{display:none!important}
+  main:not(.off) footer{display:none} [data-tab="c"] main footer{display:block!important}
+  #tabs{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));z-index:2}
+  #tabs button{background:none;border:0;color:var(--soft);display:grid;justify-items:center;gap:2px;min-height:56px;padding:6px;font-size:13px;font-weight:400}
+  #tabs button[aria-current="page"]{color:var(--led);font-weight:600} #tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+  #dial{max-width:236px} .knob>button{width:56px;height:56px} .knob{grid-template-columns:56px minmax(0,1fr) 56px}
+  #sources button,.media button{min-height:50px}
+}
+dialog{border:0;border-radius:12px;background:var(--panel);color:var(--ink);padding:22px;width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:#0009} dialog h2{margin-bottom:8px} dialog p{margin:0 0 14px} dialog .row{justify-content:flex-end;margin-top:18px}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;width:max-content;max-width:calc(100vw - 32px);z-index:3}
+@media(max-width:819px){#toast{bottom:calc(80px + env(safe-area-inset-bottom))}}
+footer{color:var(--soft);font-size:13px;margin-top:18px} footer a{color:inherit}
+@media(hover:none){.kbd{display:none}}
+#connect{--led:light-dark(#1559c4,#6ea8ff)}
+@media(prefers-reduced-motion:reduce){.busy .lamp{animation:none}}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <span class="lamp" aria-hidden="true"></span>
+    <div class="grow"><h1 id="title">Edifier R990BT</h1><p id="status" role="status"></p></div>
+    <button id="disconnect" hidden>Déconnecter</button>
+  </header>
+
+  <section id="welcome">
+    <p id="lead">Appuie sur Connecter, puis choisis <b>EDIFIER BLE</b> dans la liste.</p>
+    <div class="row"><button id="connect" class="fill">Connecter l'enceinte</button><button id="demo">Essayer sans enceinte</button></div>
+    <ul>
+      <li>Ferme d'abord ConneX : l'enceinte n'accepte qu'une appli à la fois.</li>
+      <li>Rien dans la liste ? Appuie une fois sur le bouton de l'enceinte, ou lance un son en Bluetooth quelques secondes.</li>
+    </ul>
+  </section>
+
+  <div class="grid" id="controls">
+    <div class="stack">
+      <section data-t="a">
+        <div class="three" id="sources" role="group" aria-label="Entrée"></div>
+        <div class="knob">
+          <button id="vdown" aria-label="Baisser le volume">−</button>
+          <svg id="dial" viewBox="0 0 300 266" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="16"></svg>
+          <button id="vup" aria-label="Monter le volume">+</button>
+        </div>
+        <button id="mute">Couper le son</button>
+      </section>
+      <section id="player" data-t="a" hidden>
+        <p id="track"></p>
+        <div class="three media">
+          <button id="prev" aria-label="Morceau précédent"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+          <button id="play"><svg viewBox="0 0 24 24"><path/></svg></button>
+          <button id="next" aria-label="Morceau suivant"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+        </div>
+      </section>
+      <section data-t="a">
+        <div class="bar"><h2>Scènes</h2><div class="row"><button id="sedit" class="bare">Modifier</button><button id="snew">Ajouter</button></div></div>
+        <div id="scenes"></div>
+        <p class="hint" id="sempty">Une scène garde l'entrée, l'égaliseur et, si tu veux, le volume. Règle l'enceinte, puis Ajouter.</p>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section data-t="b">
+        <div class="bar"><h2>Égaliseur</h2><button id="ab" aria-pressed="false">Sans correction</button></div>
+        <div class="four" id="presets"></div>
+        <div id="eqbox"><svg id="eq" role="group" aria-label="Égaliseur 6 bandes"></svg></div>
+        <div class="profile"><select id="profile" aria-label="Profil d'égaliseur"></select><button id="psave">Enregistrer</button><button id="pdel">Supprimer</button></div>
+      </section>
+      <section data-t="b">
+        <div class="bar"><h2>Qu'est-ce qui te gêne ?</h2></div>
+        <div class="chips" id="fixes"></div>
+        <div class="sub"><p class="hint">Ou mesure le son à ta place : l'enceinte joue un souffle une quinzaine de secondes, le micro écoute, et l'appli propose une correction.</p><button id="calgo">Calibrer au micro</button></div>
+      </section>
+      <section data-t="c">
+        <div class="bar"><h2>Extinction</h2><button id="off">Éteindre maintenant</button></div>
+        <select id="timer" aria-label="Minuterie d'extinction"></select>
+      </section>
+      <section data-t="c">
+        <details>
+          <summary>Réglages de l'enceinte</summary>
+          <div class="set">
+            <div class="inline"><label>Nom Bluetooth (30 octets maximum)<input id="name" type="text" maxlength="30" autocomplete="off"></label><button id="rename">Renommer</button></div>
+            <label class="check"><input type="checkbox" id="tone">Bip de connexion Bluetooth</label>
+            <div class="row"><button id="pair">Appairer un autre appareil</button></div>
+            <p class="hint" id="fw"></p>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <section data-t="c" style="margin-top:14px">
+    <details>
+      <summary>Sauvegarde et journal</summary>
+      <div class="set">
+        <div class="row"><button id="export">Exporter profils et scènes</button><button id="import">Importer</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+        <pre id="log" tabindex="0" aria-label="Journal des trames Bluetooth"></pre>
+        <div class="row"><button id="copylog">Copier le journal</button><span class="hint">→ envoyé, ← reçu</span></div>
+      </div>
+    </details>
+  </section>
+  <footer><span class="kbd">Clavier : ↑ ↓ volume, M muet, 1 2 3 entrée, E égaliseur, Espace lecture. </span>Projet non officiel, protocole issu de <a href="https://github.com/frangiac0/edifier-r990bt-control">edifier-r990bt-control</a> (MIT).</footer>
+</main>
+<nav id="tabs" aria-label="Rubriques">
+  <button data-go="a"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13V8"/></svg>Contrôle</button>
+  <button data-go="b"><svg viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16M2.5 9h5M9.500 15h5M16.500 8h5"/></svg>Son</button>
+  <button data-go="c"><svg viewBox="0 0 24 24"><path d="M3 7h10M19 7h2M3 17h2M11 17h10"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Réglages</button>
+</nav>
+<dialog id="cal" aria-labelledby="ct"><h2 id="ct"></h2><div id="cb"></div><div class="row"><button id="cno">Annuler</button><button id="cok" class="fill"></button></div></dialog>
+<dialog id="dlg" aria-labelledby="dt"><form method="dialog"><h2 id="dt"></h2><p id="dp"></p><input id="di" type="text" maxlength="24" aria-labelledby="dt" autocomplete="off"><label class="check" id="dcl"><input type="checkbox" id="dc"><span>Inclure le volume actuel</span></label><div class="row"><button value="" formnovalidate>Annuler</button><button value="ok" class="fill" id="dok"></button></div></form></dialog>
+<div id="toast" role="alert" hidden></div>
+
+<script>
+"use strict";
+/* ===== 1. Cœur protocole (aucune dépendance au navigateur) ===== */
+const Proto = (() => {
+  const OP = {SONG:0x01,ARTIST:0x02,CUSTOM_SET:0x44,SRC_GET:0x61,SRC_SET:0x62,VOL_GET:0x66,VOL_SET:0x67,MEDIA:0xC2,A2DP:0xC3,
+    EQ_SET:0xC4,FW:0xC6,NAME:0xC9,NAME_SET:0xCA,PAIR:0xCD,OFF:0xCE,TIMER_SET:0xD1,TIMER_CANCEL:0xD2,TIMER_GET:0xD3,EQ_GET:0xD5,TONE:0xF9,TONE_SET:0xFA};
+  const BANDS = [60,150,400,1000,4000,12000];
+  const sum = a => a.reduce((x,y) => x+y, 0) & 255;
+  // AA EC opcode long_h long_l données... checksum
+  const build = (op, data=[]) => { const b=[0xAA,0xEC,op,data.length>>8,data.length&255,...data]; return Uint8Array.from([...b,sum(b)]); };
+  // Recolle les trames : une notification peut en contenir un morceau ou plusieurs.
+  class Parser {
+    buf = [];
+    feed(bytes) {
+      this.buf.push(...bytes); const out=[];
+      for (;;) {
+        const b=this.buf;
+        while (b.length>=2 && !([0xBB,0xCC].includes(b[0]) && [0xEC,0xED].includes(b[1]))) b.shift();
+        if (b.length<6) return out;
+        const n=6+(b[3]<<8|b[4]);
+        if (n>300) { b.shift(); continue; }
+        if (b.length<n) return out;
+        if (sum(b.slice(0,n-1))!==b[n-1]) { b.shift(); continue; }
+        const raw=b.splice(0,n); out.push({op:raw[2],data:raw.slice(5,-1),raw});
+      }
+    }
+  }
+  const clamp = g => Math.max(-3,Math.min(3,Math.round((Number(g)||0)*2)/2))+0;
+  // Gain : pas de 0 à 12, 6 = 0 dB, 0,5 dB par pas. Jamais d'octet signé (saturation).
+  const band = (i,db,f=BANDS[i]) => [i,f>>8,f&255,6+clamp(db)*2];
+  return {OP,BANDS,build,Parser,clamp,band};
+})();
+const {OP,BANDS,clamp} = Proto;
+
+/* ===== 2. Transports : même interface {send, close}, reçoivent onData et onLost ===== */
+const UUID = {adv:"0000d300-0000-1000-8000-00805f9b34fb",svc:"4809d301-1a48-11e9-ab14-d663bd873d93",
+  notify:"48090001-1a48-11e9-ab14-d663bd873d93",write:"48090002-1a48-11e9-ab14-d663bd873d93"};
+const sleep = ms => new Promise(r => setTimeout(r,ms));
+const within = (p,ms,msg) => { let t; return Promise.race([p,new Promise((_,no) => t=setTimeout(() => no(new Error(msg)),ms))]).finally(() => clearTimeout(t)); };
+
+async function openBluetooth(dev, onData, onLost) {
+  let closed=false, ready=false;
+  const gone = () => { dev.removeEventListener("gattserverdisconnected",gone); if (!closed && ready) onLost(); closed=true; };
+  dev.addEventListener("gattserverdisconnected",gone);
+  try {
+    return await within((async () => {
+      const server=await dev.gatt.connect();
+      let svc;
+      try { svc=await server.getPrimaryService(UUID.svc); } catch (e) {
+        throw new Error(dev.gatt.connected ? "cet appareil n'a pas le service de contrôle de la R990BT" : "la liaison a coupé"); }
+      const w=await svc.getCharacteristic(UUID.write), n=await svc.getCharacteristic(UUID.notify);
+      n.addEventListener("characteristicvaluechanged",e => { if (closed) return; const v=e.target.value; onData(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)); });
+      await n.startNotifications();
+      ready=true;
+      return {
+        async send(bytes) { for (let i=0;i<bytes.length;i+=20) { const p=bytes.slice(i,i+20); await (w.properties.write ? w.writeValueWithResponse(p) : w.writeValueWithoutResponse(p)); } },
+        close() { closed=true; dev.removeEventListener("gattserverdisconnected",gone); dev.gatt.disconnect(); }
+      };
+    })(),20000,"l'enceinte ne répond pas");
+  } catch (e) { closed=true; dev.removeEventListener("gattserverdisconnected",gone); try { dev.gatt.disconnect(); } catch {} throw e; }
+}
+
+function openDemo(onData, onLost) {
+  const m={src:1,vol:6,eq:0,timer:0,tone:1,play:true,name:"R990BT (démo)",i:0}, enc=s => [...new TextEncoder().encode(s)];
+  const songs=[["Piste d'essai","Démo"],["Balayage 60 Hz","Démo"],["Bruit rose","Démo"]];
+  let closed=false;
+  const out=(op,d) => setTimeout(() => { if (closed) return; const f=Proto.build(op,d); f[0]=0xBB; f[f.length-1]+=0x11; onData(f); },25);
+  const song=() => { out(OP.SONG,enc(songs[m.i][0])); out(OP.ARTIST,enc(songs[m.i][1])); };
+  setTimeout(song,300);
+  return {close(){closed=true;}, async send(b) {
+    const op=b[2], d=[...b.slice(5,-1)];
+    switch (op) {
+      case OP.SRC_GET: return out(op,[6,m.src]);
+      case OP.SRC_SET: m.src=d[1]; return out(op,[1]);
+      case OP.VOL_GET: return out(op,[16,m.vol]);
+      case OP.VOL_SET: m.vol=d[0]; return out(op,[1]);
+      case OP.EQ_GET: return out(op,[m.eq]);
+      case OP.EQ_SET: m.eq=d[0]; return out(op,[1]);
+      case OP.A2DP: return out(op,[m.play?0x0D:3]);
+      case OP.MEDIA: if (d[0]<2) m.play=d[0]===0; else { m.i=(m.i+(d[0]===4?1:2))%3; song(); } return;
+      case OP.TIMER_GET: return out(op,[m.timer>>8,m.timer&255]);
+      case OP.TIMER_SET: m.timer=d[0]<<8|d[1]; return out(op,[1]);
+      case OP.TIMER_CANCEL: m.timer=0; return out(op,[1]);
+      case OP.NAME: return out(op,enc(m.name));
+      case OP.NAME_SET: m.name=new TextDecoder().decode(Uint8Array.from(d)); return out(op,[1]);
+      case OP.TONE: return out(op,[m.tone]);
+      case OP.TONE_SET: m.tone=d[0]; return out(op,[1]);
+      case OP.FW: return out(op,[1,0,2]);
+      case OP.OFF: case OP.PAIR: closed=true; setTimeout(onLost,60); return;
+      default: out(op,[1]);
+    }
+  }};
+}
+
+/* ===== 3. État et session ===== */
+const SOURCES=[[1,"Bluetooth"],[2,"Line 1"],[3,"Line 2"]], PRESETS=[[0,"Musique"],[2,"Film"],[1,"Jeu"]], SRC=Object.fromEntries(SOURCES), PRE=Object.fromEntries(PRESETS);
+const BUILTIN={"Plat":[0,0,0,0,0,0],"Rock":[2.5,1.5,-1,-.5,1.5,2],"Pop":[1,1.5,.5,1,1,.5],"Voix":[-1,-.5,1.5,2,1,0],"Basses +":[3,2,.5,0,0,0],"Aigus +":[0,0,0,.5,2,3]};
+const gainsOk = g => Array.isArray(g) && g.length===6 && g.every(x => typeof x==="number" && isFinite(x));
+const freqsOk = f => Array.isArray(f) && f.length===6 && f.every((x,i) => Number.isInteger(x) && x>=40 && x<=16000 && (!i || x>f[i-1]));
+const curveOf = (g,f) => ({g:g.map(clamp),f:freqsOk(f)?[...f]:[...BANDS]});
+const text = (s,n=24) => typeof s==="string" ? s.trim().slice(0,n) : "";
+function cleanStore(o) {
+  o = o && typeof o==="object" ? o : {};
+  const profiles={};
+  for (const [k,g] of Object.entries(o.profiles && typeof o.profiles==="object" ? o.profiles : {})) { const n=text(k); if (n && !Object.hasOwn(BUILTIN,n) && n!=="__proto__" ) { if (gainsOk(g)) profiles[n]=curveOf(g); else if (g && gainsOk(g.g)) profiles[n]=curveOf(g.g,g.f); } }
+  const scenes=(Array.isArray(o.scenes)?o.scenes:[]).filter(s => s && text(s.name) && SRC[s.src] && (gainsOk(s.gains) || s.eq in PRE)).slice(0,50)
+    .map(s => ({name:text(s.name),src:s.src,...(gainsOk(s.gains)?{gains:s.gains.map(clamp),freqs:curveOf(s.gains,s.freqs).f}:{eq:s.eq}),...(Number.isInteger(s.vol)&&s.vol>=0&&s.vol<=16?{vol:s.vol}:{})}));
+  return {profiles,scenes,custom:o.custom===true,gains:gainsOk(o.gains)?o.gains.map(clamp):[0,0,0,0,0,0],freqs:freqsOk(o.freqs)?o.freqs:[...BANDS]};
+}
+let store; try { store=cleanStore(JSON.parse(localStorage.getItem("r990"))); } catch { store=cleanStore(); }
+const save = () => { try { localStorage.setItem("r990",JSON.stringify(store)); } catch {} };
+
+const fresh = () => ({name:"",fw:"",src:null,vol:null,max:16,eq:null,playing:null,title:"",artist:"",timer:0,tone:null});
+const S={phase:"off",...fresh()};            // phase : off | busy | live
+let link=null, device=null, demo=false, epoch=0, waiters=[], queue=Promise.resolve(), hold={}, sent=null, premute=null, leaving="", bypass=false, fixes=new Set(), resume=false;
+
+const logs=[], hex=a => [...a].map(x => x.toString(16).padStart(2,"0")).join(" ").toUpperCase();
+function log(dir,bytes) { logs.push(new Date().toTimeString().slice(0,8)+" "+dir+" "+(typeof bytes==="string"?bytes:hex(bytes))); if (logs.length>400) logs.shift(); if ($("log").offsetParent) drawLog(); }
+
+// Une demande à la fois : l'enceinte répond dans l'ordre.
+function ask(op,data=[],reply=true) {
+  const e=epoch, run=async () => {
+    if (!link || e!==epoch) return null;
+    const bytes=Proto.build(op,data); log("→",bytes);
+    let w, timer; const answer=reply && new Promise(res => { w={op,res}; waiters.push(w); });
+    try { await within(link.send(bytes),4000,"écriture bloquée");
+      if (!reply) return true;
+      timer=setTimeout(() => w.res(null),2500); return await answer;
+    } catch (err) { log("!",String(err.message||err)); return null; }
+    finally { clearTimeout(timer); waiters=waiters.filter(x => x!==w); }
+  };
+  return queue=queue.then(run,run);
+}
+const utf = d => new TextDecoder().decode(Uint8Array.from(d)).replace(/\0/g,"").trim();
+function onFrame(f) {
+  log("←",f.raw);
+  if (f.op===OP.SONG) S.title=utf(f.data);
+  if (f.op===OP.ARTIST) S.artist=utf(f.data);
+  if (f.op===OP.A2DP && f.data.length) put("playing",f.data[0]===0x0D);
+  const w=waiters.find(x => x.op===f.op); if (w) w.res(f);
+  draw();
+}
+// Après un réglage, l'enceinte met quelques secondes à le relire : on ignore l'ancienne valeur.
+const free = k => (hold[k]||0)<Date.now();
+const put = (k,v) => { if (free(k)) S[k]=v; };
+const set = (k,v) => { hold[k]=Date.now()+4000; S[k]=v; draw(); };
+
+async function poll() {
+  let f, ok=false;
+  if ((f=await ask(OP.SRC_GET))?.data.length>=2) { ok=true; put("src",f.data[1]); }
+  if ((f=await ask(OP.VOL_GET))?.data.length>=2) { ok=true; S.max=f.data[0]||16; put("vol",f.data[1]); if (S.vol) premute=null; }
+  if ((f=await ask(OP.EQ_GET))?.data.length) { ok=true;
+    // Preset changé ailleurs que dans l'appli : on quitte l'égaliseur perso.
+    if (free("eq")) { if (store.custom && S.eq!==null && f.data[0]!==S.eq && f.data[0] in PRE) { store.custom=false; sent=null; save(); } S.eq=f.data[0]; } }
+  if (S.src===1) await ask(OP.A2DP);
+  if ((f=await ask(OP.TIMER_GET))?.data.length>=2) put("timer",f.data[0]<<8|f.data[1]);
+  draw(); return ok;
+}
+
+async function start(open) {
+  const e=++epoch; leaving=""; bypass=false; resume=false; waiters=[]; hold={}; sent=null; premute=null; queue=Promise.resolve(); S.phase="busy"; status("Connexion…");
+  const parser=new Proto.Parser();
+  const got=await open(b => { if (e===epoch) parser.feed(b).forEach(onFrame); }, () => { if (e===epoch) lost(); });
+  if (e!==epoch) { got.close(); return; }
+  link=got; Object.assign(S,fresh());
+  let f=await ask(OP.NAME); if (e!==epoch) return;
+  if (f) S.name=utf(f.data);
+  await poll(); if (e!==epoch) return;
+  if (S.src===null && S.vol===null) { stop("L'enceinte est reliée mais ne répond pas aux commandes."); throw new Error("l'enceinte est reliée mais ne répond pas aux commandes"); }
+  S.phase="live"; $("name").value=S.name; status(demo?"Démonstration, aucune enceinte reliée":"Connectée");
+  if ((f=await ask(OP.FW))?.data.length>=3) S.fw=f.data.slice(0,3).join(".");
+  if ((f=await ask(OP.TONE))?.data.length) S.tone=f.data[0]===1;
+  if (e===epoch && store.custom) pushEq();
+  draw();
+  let miss=0;
+  while (e===epoch) {
+    await sleep(2500);
+    if (e!==epoch || document.hidden) continue;
+    miss=await poll() ? 0 : miss+1;
+    if (e===epoch && miss>=3) { link.close(); lost(); }
+  }
+}
+function stop(msg="") { epoch++; if (link) try { link.close(); } catch {} link=null; waiters.forEach(w => w.res(null)); S.phase="off"; status(msg); }
+
+async function lost() {
+  const why=leaving, wasDemo=demo; log("!","liaison coupée"); stop();
+  if (why==="off") return status("Enceinte éteinte. Rallume-la avec son bouton, puis Connecter.");
+  if (wasDemo || !device) return status("Déconnectée");
+  const e=epoch; let until=Date.now()+(why==="pair"?240000:90000);
+  for (let i=0; Date.now()<until; i++) {
+    S.phase="busy"; status(why==="pair"?"Mode appairage : relie ton appareil à l'enceinte. Reprise dans une à deux minutes…":"Liaison perdue, reconnexion…");
+    await sleep(why==="pair"?10000:Math.min(1000+i*1500,8000));
+    // Téléphone verrouillé : on attend le retour à l'écran au lieu d'épuiser les essais.
+    if (document.hidden) { await new Promise(r => document.addEventListener("visibilitychange",r,{once:true})); until=Date.now()+90000; }
+    if (e!==epoch) return;
+    try { return await start((a,b) => openBluetooth(device,a,b)); }
+    catch (err) { log("!",err.message); if (epoch!==e+1) return; epoch=e; }
+  }
+  resume=true; stop("Enceinte introuvable. Vérifie qu'elle est allumée, puis Connecter.");
+}
+
+async function connect() {
+  demo=false; let asked=false;
+  try {
+    if (!device && navigator.bluetooth.getDevices) { try { device=(await navigator.bluetooth.getDevices())[0]||null; } catch {} }
+    if (device && !connect.again) { asked=true; await start((a,b) => openBluetooth(device,a,b)); }
+    else {
+      device=await navigator.bluetooth.requestDevice({filters:[{services:[UUID.adv]},{namePrefix:"EDIFIER"}],optionalServices:[UUID.svc]});
+      await start((a,b) => openBluetooth(device,a,b));
+    }
+    connect.again=false;
+  } catch (err) {
+    log("!",(err.name||"")+" "+(err.message||err));
+    if (asked) connect.again=true;    // au prochain essai, on repasse par la liste
+    const none=/adapter|globally disabled/i.test(err.message);
+    stop(none?"Bluetooth coupé ou absent sur cet appareil." : err.name==="NotFoundError"?"Aucune enceinte choisie." :
+      err.name==="SecurityError"||err.name==="NotAllowedError"?"Le navigateur a bloqué le Bluetooth pour cette page." : "Échec : "+(err.name==="NetworkError"?"l'enceinte est hors de portée ou déjà reliée à une autre appli":err.message)+".");
+  }
+}
+
+/* ===== 4. Commandes ===== */
+const live = () => S.phase==="live";
+function setSource(n) { if (!live()) return; ask(OP.SRC_SET,[6,n]); set("src",n); }
+let volBusy=false, volGoal=null;
+async function setVolume(v) {
+  if (!live()) return; v=Math.max(0,Math.min(S.max,Math.round(v))); if (v===S.vol && volGoal===null) return;
+  if (v) premute=null; if (v!==S.vol) navigator.vibrate?.(6); volGoal=v; set("vol",v);
+  if (volBusy) return; volBusy=true;      // pendant un geste, seule la dernière valeur part
+  while (volGoal!==null) { const g=volGoal; volGoal=null; await ask(OP.VOL_SET,[g]); }
+  volBusy=false;
+}
+function mute() { if (!live()) return; if (S.vol) { const v=S.vol; setVolume(0); premute=v; draw(); } else setVolume(premute||4); }
+function setPreset(n) { if (!live()) return; bypass=false; fixes.clear(); store.custom=false; save(); sent=null; ask(OP.EQ_SET,[n]); set("eq",n); }
+let eqBusy=false;
+async function pushEq() {
+  if (eqBusy) return; eqBusy=true;
+  for (;;) {                               // n'envoie que les bandes qui ont changé
+    const goal=store.gains.map((g,k) => [bypass?0:g,store.freqs[k]]), i=store.custom && link ? goal.findIndex((c,k) => !sent || sent[k]!==c+"") : -1; if (i<0) break;
+    const s=sent??=Array(6).fill(null); hold.eq=Date.now()+4000; s[i]=goal[i]+"";
+    if (!await ask(OP.CUSTOM_SET,Proto.band(i,...goal[i])) && live()) toast("Une bande d'égaliseur n'a pas été confirmée.");
+  }
+  eqBusy=false;
+}
+// Défauts cumulables : les corrections s'additionnent, dans la limite de ±3 dB.
+const FIXES={"Ça bourdonne":[0,-2,-1,0,0,0],"Voix étouffées":[0,-1,-1.5,.5,2,1],"Manque de graves":[3,1.5,-.5,0,0,0],"Trop agressif":[0,0,0,0,-2,-1]};
+function toggleFix(k) { if (!live()) return; const s=new Set(fixes); s.has(k)?s.delete(k):s.add(k); setGains([0,1,2,3,4,5].map(i => [...s].reduce((a,n) => a+FIXES[n][i],0)),BANDS); fixes=s; draw(); }
+function setBypass(v) { if (!live()||!store.custom) return; bypass=v; draw(); pushEq(); }
+function setGains(g,f=store.freqs) { if (!live()) return; bypass=false; fixes.clear(); store.freqs=[...f]; store.gains=g.map(clamp); store.custom=true; save(); draw(); pushEq(); }
+function media(a) { if (!live()||S.src!==1) return; if (a==="toggle") a=S.playing?"pause":"play"; ask(OP.MEDIA,[{play:0,pause:1,next:4,prev:5}[a]],false); if (a==="play"||a==="pause") set("playing",a==="play"); }
+function setTimer(m) { if (m) ask(OP.TIMER_SET,[m>>8,m&255]); else ask(OP.TIMER_CANCEL); set("timer",m); }
+function applyScene(s) { setSource(s.src); if (s.gains) setGains(s.gains,s.freqs); else setPreset(s.eq); if (s.vol!=null) setVolume(s.vol); }
+
+/* ===== 5. Interface ===== */
+function $(id) { return document.getElementById(id); }
+const NS="http://www.w3.org/2000/svg";
+const el=(tag,attrs={},txt) => { const n=document.createElementNS(NS,tag); for (const k in attrs) n.setAttribute(k,attrs[k]); if (txt!=null) n.textContent=txt; return n; };
+const btn=(label,fn) => { const b=document.createElement("button"); b.textContent=label; b.onclick=fn; return b; };
+let toastT; function toast(m) { $("toast").textContent=m; $("toast").hidden=false; clearTimeout(toastT); toastT=setTimeout(() => $("toast").hidden=true,4000); }
+function status(m) { $("status").textContent=m; draw(); }
+function drawLog() { const l=$("log"); l.textContent=logs.join("\n")||"Aucune trame pour l'instant."; l.scrollTop=l.scrollHeight; }
+const db = g => (g>0?"+":g<0?"−":"")+String(Math.abs(g)).replace(".",",");
+
+// Molette : on la fait tourner, un appui seul ne fait jamais sauter le volume.
+const ang=v => (-135+270*v/S.max)*Math.PI/180, pt=(a,r) => [150+r*Math.sin(a),150-r*Math.cos(a)];
+let ticks=[], tickMax=0, mark, num;
+function buildDial() {
+  const d=$("dial"); d.replaceChildren(el("circle",{class:"cap",cx:150,cy:150,r:112})); ticks=[]; tickMax=S.max;
+  for (let v=0;v<=S.max;v++) { const [x1,y1]=pt(ang(v),126),[x2,y2]=pt(ang(v),142); ticks.push(d.appendChild(el("line",{class:"tick",x1,y1,x2,y2}))); }
+  mark=d.appendChild(el("line",{class:"mark"})); num=d.appendChild(el("text",{class:"n",x:150,y:172})); d.append(el("text",{class:"u",x:150,y:202},"volume"));
+}
+{ let last=null, acc=0; const d=$("dial"), a=e => { const r=d.getBoundingClientRect(); return Math.atan2(e.clientX-r.left-r.width/2,r.top+r.width/2-e.clientY); };
+  d.onpointerdown=e => { if (!live()) return; d.setPointerCapture(e.pointerId); last=a(e); acc=S.vol; };
+  d.onpointermove=e => { if (last===null) return; const n=a(e); let k=n-last; if (k>Math.PI) k-=2*Math.PI; if (k<-Math.PI) k+=2*Math.PI; last=n;
+    acc=Math.max(0,Math.min(S.max,acc+k/(1.5*Math.PI)*S.max)); setVolume(acc); };
+  d.onpointerup=d.onpointercancel=() => last=null;
+  d.addEventListener("wheel",e => { if (!live()) return; e.preventDefault(); wheel+=e.deltaY; if (Math.abs(wheel)>=50) { setVolume(S.vol-Math.sign(wheel)); wheel=0; } },{passive:false}); let wheel=0;
+  d.onkeydown=e => { const m={ArrowRight:1,ArrowLeft:-1,ArrowUp:1,ArrowDown:-1}[e.key]; if (m) { e.preventDefault(); e.stopPropagation(); setVolume(S.vol+m); } };
+}
+// Égaliseur
+const phone=matchMedia("(max-width:819px)"); let W,HH,X,Y,curve,hs=[];
+function buildEq() {
+  const q=$("eq"), big=!phone.matches; [W,HH]=big?[600,250]:[348,270]; const mid=big?118:126, k=big?27:30; X=i => big?55+i*98:29+i*58; Y=g => mid-g*k;
+  q.setAttribute("viewBox",`0 0 ${W} ${HH}`); q.replaceChildren(); hs=[];
+  for (const g of [3,1.5,0,-1.5,-3]) q.append(el("line",{class:g?"g":"z",x1:8,x2:W-8,y1:Y(g),y2:Y(g)}));
+  curve=q.appendChild(el("path",{class:"c"}));
+  BANDS.forEach((_,i) => {
+    const t=q.appendChild(el("text",{x:X(i),y:HH-10}));
+    const h=el("g",{class:"h",role:"slider",tabindex:0,"aria-valuemin":-3,"aria-valuemax":3}), hit=el("rect",{class:"hit",x:-28,y:-32,width:56,height:64}), c=el("circle",{class:"d",r:11}), v=el("text",{class:"v",y:-19});
+    h.append(hit,c,v); q.append(h); hs.push({h,v,t}); let drag=null;
+    const to=g => { const n=[...store.gains]; n[i]=clamp(g); if (n[i]!==store.gains[i]||!store.custom) setGains(n); };
+    h.onpointerdown=e => { if (!live()) return; drag={y:e.clientY,g:store.gains[i]}; h.setPointerCapture(e.pointerId); };
+    h.onpointermove=e => { if (drag) { const d=(drag.y-e.clientY)*HH/q.getBoundingClientRect().height/k; if (Math.abs(d)>.15) to(drag.g+d); } };
+    h.onpointerup=h.onpointercancel=() => drag=null; h.ondblclick=() => live() && to(0);
+    h.onkeydown=e => { const m={ArrowUp:.5,ArrowRight:.5,ArrowDown:-.5,ArrowLeft:-.5}[e.key]; if (m && live()) { e.preventDefault(); e.stopPropagation(); to(store.gains[i]+m); } };
+  });
+}
+phone.onchange=() => { buildEq(); draw(); };
+const hz=f => f<1000?f+" Hz":String(Math.round(f/100)/10).replace(".",",")+" kHz";
+for (const k in FIXES) $("fixes").append(btn(k,() => toggleFix(k)));
+SOURCES.forEach(([n,l]) => $("sources").append(btn(l,() => setSource(n))));
+PRESETS.forEach(([n,l]) => $("presets").append(btn(l,() => setPreset(n)))); $("presets").append(btn("Perso",() => setGains(store.gains)));
+
+const TIMES=[0,15,30,45,60,90,120,180], dur=m => m<60?m+" min":Math.floor(m/60)+" h"+(m%60?" "+String(m%60).padStart(2,"0"):"");
+let editing=false, sceneKey="", profKey="", timerKey="";
+const same=(a,b) => a.every((x,i) => x===b[i]);
+function drawProfiles() {
+  const all={...Object.fromEntries(Object.entries(BUILTIN).map(([k,g]) => [k,curveOf(g)])),...store.profiles}, cur=store.custom ? Object.keys(all).find(k => same([...all[k].g,...all[k].f],[...store.gains,...store.freqs])) : null, sel=$("profile"), key=JSON.stringify([store.profiles,store.custom,cur]);
+  if (key===profKey) return; profKey=key; sel.replaceChildren(new Option(store.custom?"Non enregistré":"Profils perso…",""));
+  for (const k in all) sel.add(new Option(k,k)); sel.value=cur||"";
+}
+function drawScenes() {
+  const key=JSON.stringify([store.scenes,editing,live()]); if (key===sceneKey) return; sceneKey=key;
+  $("scenes").replaceChildren(...store.scenes.map((s,i) => { const b=btn(editing?"Supprimer "+s.name:s.name,() => { if (editing) { store.scenes.splice(i,1); if (!store.scenes.length) editing=false; save(); draw(); } else applyScene(s); });
+    if (editing) b.className="del"; else b.disabled=!live();
+    const m=document.createElement("small"); m.textContent=[SRC[s.src],s.gains?"Perso":PRE[s.eq],s.vol!=null?"vol. "+s.vol:""].filter(Boolean).join(", "); b.append(m); return b; }));
+  $("sempty").hidden=!!store.scenes.length; $("sedit").hidden=!store.scenes.length; $("sedit").textContent=editing?"Terminé":"Modifier";
+}
+function draw() {
+  const on=live(), app=$("app"); app.className=S.phase; document.documentElement.dataset.source=on?S.src||0:0;
+  $("title").textContent=on&&S.name||"Edifier R990BT"; $("welcome").hidden=S.phase!=="off"; $("disconnect").hidden=S.phase==="off"; $("disconnect").textContent=S.phase==="busy"?"Annuler":"Déconnecter";
+  for (const b of $("controls").querySelectorAll("button,select,input")) if (!b.closest("#scenes") && b.id!=="sedit") b.disabled=!on;
+  [...$("sources").children].forEach((b,i) => b.setAttribute("aria-pressed",on&&S.src===SOURCES[i][0]));
+  [...$("presets").children].forEach((b,i) => b.setAttribute("aria-pressed",on&&(i<3?!store.custom&&S.eq===PRESETS[i][0]:store.custom)));
+  if (tickMax!==S.max) buildDial();
+  const v=on&&S.vol!=null?S.vol:0; ticks.forEach((t,i) => t.classList.toggle("lit",on&&v>0&&i<=v)); const a=pt(ang(v),82),b=pt(ang(v),100);
+  mark.setAttribute("x1",a[0]);mark.setAttribute("y1",a[1]);mark.setAttribute("x2",b[0]);mark.setAttribute("y2",b[1]); num.textContent=on&&S.vol!=null?S.vol:"–";
+  $("dial").setAttribute("aria-valuenow",v); $("dial").setAttribute("aria-valuemax",S.max); $("dial").setAttribute("aria-disabled",!on);
+  $("mute").textContent=on&&S.vol===0?"Remettre le son":"Couper le son";
+  $("player").hidden=!(on&&S.src===1); const tb=document.createElement("b"), ts=document.createElement("span"); tb.textContent=S.title||"Lecture Bluetooth"; ts.textContent=S.artist; $("track").replaceChildren(tb,ts);
+  $("play").setAttribute("aria-label",S.playing?"Pause":"Lecture"); $("play").querySelector("path").setAttribute("d",S.playing?"M6 5h4v14H6zM14 5h4v14h-4z":"M7 4v16l13-8z");
+  $("eq").classList.toggle("idle",!(on&&store.custom&&!bypass)); const y=store.gains.map(Y), m=(X(1)-X(0))/2; let p=`M8 ${y[0]}L${X(0)} ${y[0]}`;
+  y.forEach((v,i) => { if (i) p+=`C${X(i-1)+m} ${y[i-1]} ${X(i)-m} ${v} ${X(i)} ${v}`; const {h,v:l,t}=hs[i], g=store.gains[i], f=store.freqs[i]; h.setAttribute("transform",`translate(${X(i)} ${v})`); l.textContent=db(g); t.textContent=phone.matches?hz(f).replace(" Hz","").replace(" kHz","k"):hz(f);
+    h.setAttribute("aria-label","Gain à "+hz(f)); h.setAttribute("aria-valuenow",g); h.setAttribute("aria-valuetext",db(g)+" dB"); });
+  curve.setAttribute("d",p+`L${W-8} ${y[5]}`);
+  $("ab").hidden=!(on&&store.custom&&store.gains.some(Boolean)); $("ab").setAttribute("aria-pressed",bypass);
+  for (const b of $("fixes").children) b.setAttribute("aria-pressed",on&&fixes.has(b.textContent));
+  drawProfiles(); drawScenes(); $("pdel").hidden=!on||!Object.hasOwn(store.profiles,$("profile").value);
+  const tk=String(S.timer); if (tk!==timerKey) { timerKey=tk; const s=$("timer"), l=TIMES.includes(S.timer)?TIMES:[S.timer,...TIMES]; s.replaceChildren(...l.map(m => new Option(!m?"Pas de minuterie":TIMES.includes(m)&&m!==S.timer?"Éteindre dans "+dur(m):"S'éteint dans "+dur(m),m))); s.value=S.timer; }
+  $("tone").checked=S.tone===true; $("tone").disabled=!on||S.tone===null; $("fw").textContent=on&&S.fw?"Firmware "+S.fw:"";
+}
+function dialog({title,body="",ok,input=null,check=false}) {
+  return new Promise(res => { const d=$("dlg"); $("dt").textContent=title; $("dp").textContent=body; $("dp").hidden=!body; $("di").hidden=input===null; $("di").value=input||""; $("di").required=input!==null; $("dcl").hidden=!check; $("dc").checked=false; $("dok").textContent=ok; d.returnValue="";
+    // Entrée valide toujours, au lieu d'activer « Annuler », premier bouton du formulaire.
+    $("di").onkeydown=e => { if (e.key==="Enter") { e.preventDefault(); $("dok").click(); } };
+    d.onclose=() => res(d.returnValue==="ok"?{text:text($("di").value),check:$("dc").checked}:null); d.showModal(); if (input!==null) $("di").focus(); });
+}
+const on=(id,fn) => $(id).onclick=fn;
+
+/* ===== 6. Calibration : souffle rose + moyenne du micro déplacé autour de la tête =====
+   Aucune synchronisation nécessaire, donc insensible au retard du Bluetooth. */
+const Room = (() => {
+  const C=Array.from({length:23},(_,i) => 63*2**(i/3)), oct=(a,b) => Math.log2(a/b), bell=(f,c) => Math.exp(-.5*(oct(f,c)/.55)**2);
+  // Plages où chaque bande peut se placer. La 6e reste à plat : un micro de téléphone est trop imprécis là-haut.
+  const RANGE=[[60,95],[98,255],[262,700],[740,2050],[2200,6500]], LIM=[[-3,0],[-3,1.5],[-3,2],[-3,2],[-3,2]];
+  function solve(level,noise) {
+    const good=C.map((f,i) => f<9000 && level[i]-noise[i]>=6), core=C.map((f,i) => good[i] && f>240 && f<4200);
+    if (core.filter(Boolean).length<9) return null;
+    let d=level.map((v,i) => v+.45*oct(C[i],1000));         // cible : légère pente descendante, usuelle en pièce
+    const ref=d.reduce((a,v,i) => a+(core[i]?v:0),0)/core.filter(Boolean).length; d=d.map(v => v-ref);
+    const s=d.map((v,i) => { let a=0,n=0; for (const [k,w] of [[i-1,1],[i,2],[i+1,1]]) if (k>=0&&k<C.length&&good[k]) { a+=w*d[k]; n+=w; } return n?a/n:v; });
+    const freqs=[...BANDS], gains=[0,0,0,0,0,0];
+    RANGE.forEach(([lo,hi],b) => { let best=-1; C.forEach((f,i) => { if (good[i]&&f>=lo&&f<=hi&&(best<0||Math.abs(s[i])>Math.abs(s[best]))) best=i; }); if (best>=0&&Math.abs(s[best])>=1) freqs[b]=Math.round(C[best]); });
+    const pred=i => gains.reduce((a,g,b) => a+g*bell(C[i],freqs[b]),0);
+    for (let n=0;n<60;n++) LIM.forEach(([lo,hi],b) => { let a=0,q=.4; C.forEach((f,i) => { if (!good[i]) return; const w=bell(f,freqs[b]); a-=w*(s[i]+pred(i)-gains[b]*w); q+=w*w; }); gains[b]=Math.max(lo,Math.min(hi,a/q)); });
+    gains.forEach((g,b) => gains[b]=clamp(g));
+    return {gains,freqs,good,before:s,after:s.map((v,i) => v+pred(i))};
+  }
+  function noise(ctx,sec=8) {                               // rose, deux voies indépendantes, environ -20 dBFS
+    const b=ctx.createBuffer(2,ctx.sampleRate*sec,ctx.sampleRate);
+    for (let ch=0;ch<2;ch++) { const o=b.getChannelData(ch); let p=[0,0,0,0,0,0,0], e=0;
+      for (let i=0;i<o.length;i++) { const w=Math.random()*2-1; p[0]=.99886*p[0]+w*.0555179; p[1]=.99332*p[1]+w*.0750759; p[2]=.969*p[2]+w*.153852; p[3]=.8665*p[3]+w*.3104856; p[4]=.55*p[4]+w*.5329522; p[5]=-.7616*p[5]-w*.016898; o[i]=p[0]+p[1]+p[2]+p[3]+p[4]+p[5]+p[6]+w*.5362; p[6]=w*.115926; e+=o[i]*o[i]; }
+      const k=.1/Math.sqrt(e/o.length); for (let i=0;i<o.length;i++) o[i]*=k; }
+    return b;
+  }
+  return {C,solve,noise};
+})();
+let calRun=0, calAction=null;
+function calView(title,nodes,ok,action,no="Annuler") { $("ct").textContent=title; $("cb").replaceChildren(...nodes); $("cok").hidden=!ok; $("cok").textContent=ok||""; $("cno").textContent=no; calAction=action; if (!$("cal").open) $("cal").showModal(); }
+const para=t => { const p=document.createElement("p"); p.textContent=t; return p; };
+function calIntro() {
+  const o=document.createElement("ol");
+  for (const t of [S.src===1?"Relie ce téléphone à l'enceinte en Bluetooth, comme pour écouter de la musique.":"Le souffle doit sortir de l'enceinte par l'entrée "+SRC[S.src]+".","Règle un volume d'écoute normal et fais le silence.","Assieds-toi à ta place, téléphone à hauteur d'oreille, sans boucher le micro.","Pendant le souffle, bouge-le lentement autour de ta tête."]) { const l=document.createElement("li"); l.textContent=t; o.append(l); }
+  calView("Calibrer au micro",[o,para("Rien n'est enregistré ni envoyé.")],"Lancer",calMeasure);
+}
+async function calMeasure() {
+  const run=++calRun, stopIf=() => { if (run!==calRun) throw new Error("annulé"); if (!live()) throw new Error("La liaison avec l'enceinte a coupé pendant la mesure."); };
+  const was={custom:store.custom,eq:S.eq}, bar=document.createElement("progress"), msg=para("Autorise le micro…"); bar.max=1; bar.value=0;
+  calView("Mesure en cours",[msg,bar],"",null);
+  let ctx,stream,res,fail="",loud=false;
+  try {
+    let level,floor;
+    if (demo) { msg.textContent="Démo : mesure inventée, sans micro."; for (let i=1;i<=10;i++) { await sleep(80); stopIf(); bar.value=i/10; } floor=Room.C.map(() => -90); level=Room.C.map(f => -40+7*Math.exp(-2*Math.log2(f/140)**2)-4*Math.exp(-2*Math.log2(f/3000)**2)); }
+    else {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Ce navigateur ne donne pas accès au micro.");
+      ctx=new (window.AudioContext||webkitAudioContext)(); ctx.resume();
+      try { stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}); } catch (e) { throw new Error(e.name==="NotFoundError"?"Aucun micro trouvé.":"Le micro est refusé. Autorise-le pour cette page dans les réglages du navigateur."); }
+      stopIf(); store.custom=true; bypass=true; draw(); await pushEq();        // on mesure l'enceinte sans correction
+      const an=ctx.createAnalyser(); an.fftSize=32768; an.smoothingTimeConstant=0; an.minDecibels=-160; ctx.createMediaStreamSource(stream).connect(an);
+      const F=new Float32Array(an.frequencyBinCount), T=new Float32Array(2048), bin=ctx.sampleRate/an.fftSize;
+      const listen=async (sec,from,to) => { const acc=Room.C.map(() => 0), t0=performance.now(); let n=0;
+        for (;;) { await sleep(150); stopIf(); if (document.hidden) throw new Error("Mesure interrompue : garde l'appli à l'écran."); an.getFloatFrequencyData(F); an.getFloatTimeDomainData(T); if (T.some(x => Math.abs(x)>.985)) loud=true;
+          Room.C.forEach((f,i) => { for (let k=Math.ceil(f*2**(-1/6)/bin);k<f*2**(1/6)/bin;k++) acc[i]+=10**(F[k]/10); }); n++;
+          const t=(performance.now()-t0)/1000/sec; bar.value=from+(to-from)*Math.min(1,t); if (t>=1) return acc.map(v => 10*Math.log10(v/n+1e-16)); } };
+      msg.textContent="Silence, j'écoute la pièce…"; await sleep(900); stopIf(); floor=await listen(2,0,.15); loud=false;
+      const src=ctx.createBufferSource(), g=ctx.createGain(); src.buffer=Room.noise(ctx); src.loop=true; g.gain.setValueAtTime(0,ctx.currentTime); g.gain.linearRampToValueAtTime(1,ctx.currentTime+1.5); src.connect(g).connect(ctx.destination); src.start();
+      msg.textContent="Bouge lentement le téléphone autour de ta tête…"; await sleep(2600); stopIf();
+      if (S.src===1) { const f=await ask(OP.A2DP); stopIf(); if (f?.data.length && f.data[0]!==0x0D) throw new Error("Le souffle ne sort pas de l'enceinte. Relie d'abord ce téléphone à l'enceinte dans les réglages Bluetooth, puis recommence."); }
+      level=await listen(12,.15,1); g.gain.linearRampToValueAtTime(0,ctx.currentTime+.2); await sleep(250); stopIf();
+    }
+    if (loud) throw new Error("Le micro sature. Baisse un peu le volume, puis recommence.");
+    res=Room.solve(level,floor); if (!res) throw new Error("Le souffle ne dépasse pas assez le bruit de la pièce. Monte le volume ou rapproche-toi, puis recommence.");
+  } catch (e) { fail=e.message; }
+  finally { stream?.getTracks().forEach(t => t.stop()); ctx?.close(); 
+    // Retour à l'égaliseur d'avant la mesure, quoi qu'il arrive.
+    if (live()) { if (was.custom) { bypass=false; pushEq(); } else if (store.custom && !demo) setPreset(was.eq in PRE?was.eq:0); } else { store.custom=was.custom; bypass=false; } draw(); }
+  if (run!==calRun) return;
+  if (fail) return calView("Mesure impossible",[para(fail)],"Recommencer",calIntro);
+  if (!res.gains.some(Boolean)) return calView("Rien à corriger",[plot(res),para("La mesure ne montre pas de défaut net que l'égaliseur puisse corriger. Le reste se joue sur le placement.")],"",null,"Fermer");
+  const key=document.createElement("div"); key.className="key"; key.innerHTML='<span><i class="m"></i>Mesuré</span><span><i></i>Après correction (estimé)</span>';
+  calView("Correction proposée",[plot(res),key,para("Réglages : "+res.gains.map((g,i) => g?db(g)+" dB à "+hz(res.freqs[i]):"").filter(Boolean).join(", ")+". Le profil « Ma pièce » sera enregistré.")],"Appliquer",() => { store.profiles["Ma pièce"]=curveOf(res.gains,res.freqs); setGains(res.gains,res.freqs); $("cal").close(); toast("Compare avec le bouton « Sans correction »"); });
+}
+function plot({before,after,good}) {
+  const s=el("svg",{viewBox:"0 0 340 190",role:"img","aria-label":"Réponse mesurée et estimation après correction"}), px=f => 14+Math.log2(f/63)/7.2*312, py=v => 84-Math.max(-12,Math.min(12,v))*6;
+  for (const v of [-6,0,6]) s.append(el("line",{class:"g",x1:8,x2:332,y1:py(v),y2:py(v)}));
+  for (const [f,l] of [[100,"100"],[400,"400"],[1000,"1k"],[4000,"4k"]]) s.append(el("text",{x:px(f),y:182},l)); s.append(el("text",{x:310,y:py(6)-5},"+6 dB"));
+  for (const [a,c] of [[before,"m"],[after,"p"]]) s.append(el("path",{class:c,d:Room.C.map((f,i) => good[i]?px(f).toFixed(1)+" "+py(a[i]).toFixed(1):null).filter(Boolean).map((p,i) => (i?"L":"M")+p).join("")}));
+  return s;
+}
+on("calgo",calIntro); on("cok",() => calAction?.()); on("cno",() => $("cal").close()); $("cal").addEventListener("close",() => calRun++);
+on("ab",() => setBypass(!bypass));
+function tab(t) { document.documentElement.dataset.tab=t; for (const b of $("tabs").children) b.dataset.go===t?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"); scrollTo(0,0); drawLog(); }
+for (const b of $("tabs").children) b.onclick=() => tab(b.dataset.go);
+on("connect",connect); on("demo",() => { demo=true; start(async (a,b) => openDemo(a,b)).catch(e => stop(e.message)); });
+on("disconnect",() => { stop("Déconnectée"); });
+on("vdown",() => setVolume(S.vol-1)); on("vup",() => setVolume(S.vol+1)); on("mute",mute); on("prev",() => media("prev")); on("next",() => media("next")); on("play",() => media("toggle"));
+$("profile").onchange=e => { const k=e.target.value, c=Object.hasOwn(BUILTIN,k)?curveOf(BUILTIN[k]):store.profiles[k]; if (c) setGains(c.g,c.f); else { profKey=""; draw(); } };
+on("psave",async () => { const r=await dialog({title:"Nom du profil",ok:"Enregistrer",input:""}); if (!r?.text) return; if (Object.hasOwn(BUILTIN,r.text)||r.text==="__proto__") return toast("Ce nom est réservé, choisis-en un autre."); store.profiles[r.text]=curveOf(store.gains,store.freqs); save(); draw(); toast("Profil enregistré"); });
+on("pdel",() => { delete store.profiles[$("profile").value]; save(); draw(); });
+on("snew",async () => { const r=await dialog({title:"Nom de la scène",body:[SRC[S.src],store.custom?"égaliseur perso":PRE[S.eq]].filter(Boolean).join(", "),ok:"Ajouter",input:"",check:true}); if (!r?.text||!SRC[S.src]) return;
+  store.scenes.push({name:r.text,src:S.src,...(store.custom?{gains:[...store.gains],freqs:[...store.freqs]}:{eq:S.eq in PRE?S.eq:0}),...(r.check?{vol:S.vol}:{})}); save(); draw(); });
+on("sedit",() => { editing=!editing; draw(); });
+$("timer").onchange=e => setTimer(+e.target.value);
+on("off",async () => { if (await dialog({title:"Éteindre l'enceinte ?",body:"Aucune appli ne peut la rallumer : il faudra appuyer sur son bouton.",ok:"Éteindre"})) { leaving="off"; await ask(OP.OFF,[],false); setTimeout(() => leaving==="off" && live() && (link?.close(),lost()),1500); } });
+on("pair",async () => { if (await dialog({title:"Passer en mode appairage ?",body:"L'appareil qui joue du son sera déconnecté, et l'appli perdra l'enceinte une à deux minutes.",ok:"Appairer"})) { leaving="pair"; await ask(OP.PAIR,[],false); setTimeout(() => leaving==="pair" && live() && (link?.close(),lost()),1500); } });
+on("rename",async () => { const n=$("name").value.trim(), b=[...new TextEncoder().encode(n)]; if (!b.length||b.length>30) return toast("Le nom doit faire de 1 à 30 octets (un accent en compte 2)."); await ask(OP.NAME_SET,b); await sleep(500); const f=await ask(OP.NAME); if (f) S.name=utf(f.data); draw(); toast(S.name===n?"Nom changé":"L'enceinte n'a pas pris le nouveau nom."); });
+$("tone").onchange=async e => { const v=e.target.checked; S.tone=v; await ask(OP.TONE_SET,[v?1:0]); await sleep(500); const f=await ask(OP.TONE); if (f?.data.length) S.tone=f.data[0]===1; draw(); };
+on("export",() => { const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"r990bt",version:2,profiles:store.profiles,scenes:store.scenes},null,2)],{type:"application/json"})); a.download="r990bt-reglages.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href),5000); });
+on("import",() => $("file").click());
+$("file").onchange=async e => { const f=e.target.files[0]; e.target.value=""; if (!f) return; try { const o=JSON.parse(await f.text()); if (o?.app!=="r990bt") throw 0; const c=cleanStore(o); Object.assign(store.profiles,c.profiles); const seen=new Set(c.scenes.map(s => s.name)); store.scenes=[...store.scenes.filter(s => !seen.has(s.name)),...c.scenes]; save(); draw(); toast(`Importé : ${Object.keys(c.profiles).length} profil(s), ${c.scenes.length} scène(s)`); } catch { toast("Ce fichier n'est pas une sauvegarde de cette appli."); } };
+on("copylog",async () => { try { await navigator.clipboard.writeText(logs.join("\n")); toast("Journal copié"); } catch { getSelection().selectAllChildren($("log")); toast("Sélectionné : copie avec Ctrl+C"); } });
+document.querySelectorAll("details").forEach(d => d.addEventListener("toggle",drawLog));
+document.addEventListener("keydown",e => {
+  if (!live()||e.ctrlKey||e.altKey||e.metaKey||$("dlg").open||$("cal").open||e.target.closest("input,select,pre")) return; const k=e.key.toLowerCase();
+  if (k==="arrowup"||k==="arrowdown") setVolume(S.vol+(k==="arrowup"?1:-1)); else if (k==="m") mute(); else if (k==="e") { const o=PRESETS.map(p => p[0]); setPreset(o[(o.indexOf(S.eq)+1)%3]); }
+  else if (/^[123]$/.test(e.key)||["Digit1","Digit2","Digit3"].includes(e.code)) setSource(+e.code.slice(-1)||+e.key); else if (k===" "&&!e.target.closest("button,summary,a")) media("toggle"); else return;
+  e.preventDefault();
+});
+document.addEventListener("visibilitychange",() => { if (document.hidden) return; if (live()) { if (!demo && device && !device.gatt.connected) { link?.close(); lost(); } else poll(); } else if (resume && S.phase==="off") { resume=false; connect(); } });
+buildDial(); buildEq(); tab("a");
+if (!navigator.bluetooth) { $("connect").disabled=true; $("lead").textContent="Ce navigateur ne sait pas piloter le Bluetooth. Ouvre cette page dans Chrome ou Edge sur PC, Chrome sur Android, ou Bluefy sur iPhone."; }
+status("Non connectée");
+if (location.protocol.startsWith("http")) { for (const [r,h] of [["manifest","manifest.webmanifest"],["icon","icon-192.png"],["apple-touch-icon","icon-192.png"]]) { const l=document.createElement("link"); l.rel=r; l.href=h; document.head.append(l); } navigator.serviceWorker?.register("sw.js").catch(() => {}); }
+</script>
+</body>
+</html>
