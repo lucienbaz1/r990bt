@@ -84,6 +84,9 @@ final class WebController: UIViewController, WKNavigationDelegate, WKScriptMessa
         await window.__r990.call('audioStop');
         q('#demo').click(); await wait(1500); out.demo=q('#status').textContent; q('#vup').click(); await wait(400); out.vol=q('#dial .n').textContent;
         q('[data-go=b]').click(); [...document.querySelectorAll('#fixes button')][0].click(); await wait(500); out.eq=q('#eq').getBoundingClientRect().height>50; q('[data-go=a]').click(); out.build=q('#build').textContent;
+        const probe=document.createElement('div'); probe.style.cssText='position:fixed;height:env(safe-area-inset-top);width:env(safe-area-inset-bottom)'; document.body.append(probe); const sa=probe.getBoundingClientRect(), nav=q('#tabs').getBoundingClientRect();
+        scrollTo(0,0); out.encoche=sa.height; out.titre=Math.round(q('header h1').getBoundingClientRect().top); out.onglets=[Math.round(nav.top),Math.round(nav.bottom),innerHeight]; out.largeur=[document.documentElement.scrollWidth,innerWidth];
+        out.miseEnPage=sa.height>20&&out.titre>=sa.height&&Math.abs(nav.bottom-innerHeight)<2&&q('#tabs button').getBoundingClientRect().bottom<=innerHeight-sa.width+1&&out.largeur[0]<=innerWidth;
         out.saved=localStorage.getItem('r990')!==null; return JSON.stringify(out);
         """
         w.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in

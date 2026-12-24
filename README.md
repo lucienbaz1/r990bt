@@ -10,6 +10,10 @@ Ouvre `index.html` dans Chrome ou Edge, puis **Connecter l'enceinte** et choisis
 
 Ouvre **https://lucienbaz1.github.io/r990bt/** dans Chrome sur Android (Bluefy sur iPhone), puis « Ajouter à l'écran d'accueil ».
 
+## Appli iPhone
+
+Version native, sans Bluefy : [installation](ios/README.md).
+
 ## Améliorer le son
 
 L'onglet **Son** propose des corrections par défaut ressenti, et une calibration : l'enceinte joue un souffle, le micro du téléphone mesure, l'appli calcule six bandes. Un micro de téléphone est approximatif : l'appli ne remonte jamais la bande la plus grave et laisse la plus aiguë à plat. La mesure reste dans le téléphone.
