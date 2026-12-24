@@ -26,8 +26,9 @@
 html{scroll-padding-bottom:90px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--bg);z-index:3}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:1020px;margin:0 auto;padding:18px 16px calc(28px + env(safe-area-inset-bottom))}
+main{max-width:1020px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
 button,input,select{font:inherit;color:inherit}
 button{border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
 button:hover:not(:disabled){border-color:var(--soft)}
@@ -95,7 +96,7 @@ details summary::before{content:"+";width:22px;font-size:22px} details[open] sum
 .key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--soft)} .key i{display:inline-block;width:22px;border-top:3px solid var(--led);vertical-align:middle;margin-right:6px} .key i.m{border-top:3px dashed var(--soft)}
 progress{width:100%;height:10px;accent-color:var(--led)}
 @media(max-width:819px){
-  main{padding-top:12px;padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  main{padding-top:calc(12px + env(safe-area-inset-top));padding-bottom:calc(74px + env(safe-area-inset-bottom))}
   header{margin-bottom:12px} section{padding:14px} .grid,.stack{gap:10px}
   .off #controls{display:none} .off~#tabs{display:none!important}
   main:not(.off) section[data-t]{display:none}
@@ -254,7 +255,8 @@ const {OP,BANDS,clamp} = Proto;
 /* ===== 2. Transports : même interface {send, close}, reçoivent onData et onLost ===== */
 const UUID = {adv:"0000d300-0000-1000-8000-00805f9b34fb",svc:"4809d301-1a48-11e9-ab14-d663bd873d93",
   notify:"48090001-1a48-11e9-ab14-d663bd873d93",write:"48090002-1a48-11e9-ab14-d663bd873d93"};
-const IOS = /iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent);
+const NATIVE = window.__r990||null;            // présent seulement dans l'appli iPhone
+const IOS = !NATIVE && (/iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent));
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 const within = (p,ms,msg) => { let t; return Promise.race([p,new Promise((_,no) => t=setTimeout(() => no(new Error(msg)),ms))]).finally(() => clearTimeout(t)); };
 
@@ -328,7 +330,7 @@ function cleanStore(o) {
   return {profiles,scenes,custom:o.custom===true,gains:gainsOk(o.gains)?o.gains.map(clamp):[0,0,0,0,0,0],freqs:freqsOk(o.freqs)?o.freqs:[...BANDS]};
 }
 let store; try { store=cleanStore(JSON.parse(localStorage.getItem("r990"))); } catch { store=cleanStore(); }
-const save = () => { try { localStorage.setItem("r990",JSON.stringify(store)); } catch {} };
+const save = () => { const s=JSON.stringify(store); try { localStorage.setItem("r990",s); } catch {} NATIVE?.call("save",{data:s}).catch(() => {}); };
 
 const fresh = () => ({name:"",fw:"",src:null,vol:null,max:16,eq:null,playing:null,title:"",artist:"",timer:0,tone:null});
 const S={phase:"off",...fresh()};            // phase : off | busy | live
@@ -428,7 +430,7 @@ async function connect() {
     if (!device && navigator.bluetooth.getDevices) { try { device=(await navigator.bluetooth.getDevices())[0]||null; } catch {} }
     if (device && !connect.again) { asked=true; await start((a,b) => openBluetooth(device,a,b)); }
     else {
-      device=await navigator.bluetooth.requestDevice({filters:[{services:[UUID.adv]},{namePrefix:"EDIFIER"}],optionalServices:[UUID.svc]});
+      status("Recherche de l'enceinte…"); device=await navigator.bluetooth.requestDevice({filters:[{services:[UUID.adv]},{namePrefix:"EDIFIER"}],optionalServices:[UUID.svc]});
       await start((a,b) => openBluetooth(device,a,b));
     }
     connect.again=false;
@@ -436,8 +438,8 @@ async function connect() {
     log("!",(err.name||"")+" "+(err.message||err));
     if (asked) connect.again=true;    // au prochain essai, on repasse par la liste
     const none=/adapter|globally disabled/i.test(String(err?.message));
-    stop(none?"Bluetooth coupé ou absent sur cet appareil." : err.name==="NotFoundError"?"Aucune enceinte choisie." :
-      err.name==="SecurityError"||err.name==="NotAllowedError"?"Le navigateur a bloqué le Bluetooth pour cette page." : "Échec : "+(err.name==="NetworkError"?"l'enceinte est hors de portée ou déjà reliée à une autre appli":(err?.message||String(err)))+".");
+    stop(none?"Bluetooth coupé ou absent sur cet appareil." : err.name==="NotFoundError"?NATIVE?"Aucune enceinte trouvée. Appuie une fois sur son bouton, puis réessaie.":"Aucune enceinte choisie." :
+      err.name==="SecurityError"||err.name==="NotAllowedError"?NATIVE?"Bluetooth refusé. Autorise-le dans Réglages > R990BT.":"Le navigateur a bloqué le Bluetooth pour cette page." : "Échec : "+(err.name==="NetworkError"?"l'enceinte est hors de portée ou déjà reliée à une autre appli":(err?.message||String(err)))+".");
   }
 }
 
@@ -600,55 +602,67 @@ const Room = (() => {
 let calRun=0, calAction=null;
 function calView(title,nodes,ok,action,no="Annuler") { $("ct").textContent=title; $("cb").replaceChildren(...nodes); $("cok").hidden=!ok; $("cok").textContent=ok||""; $("cno").textContent=no; calAction=action; if (!$("cal").open) $("cal").showModal(); }
 const para=t => { const p=document.createElement("p"); p.textContent=t; return p; };
+let extAsked=false; const needExt=() => !demo&&(IOS||extAsked||!!NATIVE&&S.src!==1);
 function calIntro() {
   const o=document.createElement("ol");
-  const ext=IOS&&!demo, page=new URL("souffle.html",location.href);
+  const ext=needExt(), page=new URL("souffle.html",NATIVE?"https://lucienbaz1.github.io/r990bt/":location.href);
   // iOS : ouvrir le micro ramène tout le son de la page sur le téléphone. Le souffle vient donc d'un autre appareil.
   for (const t of ext?["Relie un autre appareil (PC, tablette) à l'enceinte, en "+(S.src===1?"Bluetooth":SRC[S.src])+", et ouvre-y "+page.host+page.pathname,"Assieds-toi à ta place, iPhone à hauteur d'oreille, et appuie ici sur Lancer.","Quand l'appli le demande, démarre le souffle sur l'autre appareil, à volume d'écoute normal.","Bouge lentement l'iPhone autour de ta tête jusqu'au résultat."]:[S.src===1?"Relie ce téléphone à l'enceinte en Bluetooth, comme pour écouter de la musique.":"Le souffle doit sortir de l'enceinte par l'entrée "+SRC[S.src]+".","Règle un volume d'écoute normal et fais le silence.","Assieds-toi à ta place, téléphone à hauteur d'oreille, sans boucher le micro.","Pendant le souffle, bouge-le lentement autour de ta tête."]) { const l=document.createElement("li"); l.textContent=t; o.append(l); }
-  calView("Calibrer au micro",[...(ext?[para("Sur iPhone, dès que le micro écoute, le son quitte l'enceinte. Il faut donc un second appareil pour jouer le souffle.")]:[]),o,para("Rien n'est enregistré ni envoyé.")],"Lancer",calMeasure);
+  calView("Calibrer au micro",[...(ext?[para(IOS?"Sur iPhone, dès que le micro écoute, le son quitte l'enceinte. Il faut donc un second appareil pour jouer le souffle.":"Un second appareil joue le souffle, l'iPhone fait la mesure.")]:[]),o,para("Rien n'est enregistré ni envoyé.")],"Lancer",calMeasure);
 }
 async function calMeasure() {
   const run=++calRun, stopIf=() => { if (run!==calRun) throw new Error("annulé"); if (!live()) throw new Error("La liaison avec l'enceinte a coupé pendant la mesure."); };
   const was={custom:store.custom,eq:S.eq}, bar=document.createElement("progress"), msg=para("Autorise le micro…"); bar.max=1; bar.value=0;
   calView("Mesure en cours",[msg,bar],"",null);
-  let ctx,stream,res,fail="",loud=false;
+  const ext=needExt(); let ctx,stream,res,fail="",loud=false,noRoute=false;
   try {
     let level,floor;
     if (demo) { msg.textContent="Démo : mesure inventée, sans micro."; for (let i=1;i<=10;i++) { await sleep(80); stopIf(); bar.value=i/10; } floor=Room.C.map(() => -90); level=Room.C.map(f => -40+7*Math.exp(-2*Math.log2(f/140)**2)-4*Math.exp(-2*Math.log2(f/3000)**2)); }
     else {
+      let listen;
+      if (NATIVE) {
+        const route=await NATIVE.call("audioStart"); stopIf();
+        if (!ext&&!route.a2dp) { noRoute=true; throw new Error("Le son de l'iPhone ne sort pas sur l'enceinte (sortie actuelle : "+(route.route||"aucune")+"). Relie-la dans Réglages > Bluetooth et recommence. Si elle est déjà reliée, c'est iOS qui bloque : utilise un second appareil pour le souffle."); }
+        listen=async (sec,from,to) => { const t0=performance.now(), tick=setInterval(() => bar.value=from+(to-from)*Math.min(1,(performance.now()-t0)/1000/sec),150);
+          try { const m=await NATIVE.call("audioListen",{sec}); stopIf(); if (document.hidden) throw new Error("Mesure interrompue : garde l'appli à l'écran."); if (m.loud) loud=true; return m.levels; } finally { clearInterval(tick); } };
+      } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Ce navigateur ne donne pas accès au micro.");
       ctx=new (window.AudioContext||webkitAudioContext)(); ctx.resume();
       try { stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}); } catch (e) { throw new Error(e.name==="NotFoundError"?"Aucun micro trouvé.":"Le micro est refusé. Autorise-le pour cette page dans les réglages du navigateur."); }
-      stopIf(); store.custom=true; bypass=true; draw(); await pushEq();        // on mesure l'enceinte sans correction
+      stopIf();
       const an=ctx.createAnalyser(); an.fftSize=32768; an.smoothingTimeConstant=0; an.minDecibels=-160; ctx.createMediaStreamSource(stream).connect(an);
       const F=new Float32Array(an.frequencyBinCount), T=new Float32Array(2048), bin=ctx.sampleRate/an.fftSize;
-      const listen=async (sec,from,to) => { const acc=Room.C.map(() => 0), t0=performance.now(); let n=0;
+      listen=async (sec,from,to) => { const acc=Room.C.map(() => 0), t0=performance.now(); let n=0;
         for (;;) { await sleep(150); stopIf(); if (document.hidden) throw new Error("Mesure interrompue : garde l'appli à l'écran."); an.getFloatFrequencyData(F); an.getFloatTimeDomainData(T); if (T.some(x => Math.abs(x)>.985)) loud=true;
           Room.C.forEach((f,i) => { for (let k=Math.ceil(f*2**(-1/6)/bin);k<f*2**(1/6)/bin;k++) acc[i]+=10**(F[k]/10); }); n++;
           const t=(performance.now()-t0)/1000/sec; bar.value=from+(to-from)*Math.min(1,t); if (t>=1) return acc.map(v => 10*Math.log10(v/n+1e-16)); } };
+      }
+      stopIf(); store.custom=true; bypass=true; draw(); await pushEq();        // on mesure l'enceinte sans correction
       msg.textContent="Silence, j'écoute la pièce…"; await sleep(900); stopIf(); floor=await listen(2,0,.15); loud=false;
       let g=null;
-      if (IOS) { msg.textContent="Démarre le souffle sur l'autre appareil…";
+      if (ext) { msg.textContent="Démarre le souffle sur l'autre appareil…";
         const core=Room.C.map((f,i) => f>240&&f<4200?i:-1).filter(i => i>=0), end=Date.now()+120000;
-        for (let hits=0;hits<6;) { if (Date.now()>end) throw new Error("Je n'ai pas entendu le souffle. Vérifie qu'il sort bien de l'enceinte, monte un peu le volume, puis recommence.");
+        for (let hits=0;hits<(NATIVE?3:6);) { if (Date.now()>end) throw new Error("Je n'ai pas entendu le souffle. Vérifie qu'il sort bien de l'enceinte, monte un peu le volume, puis recommence.");
           const now=await listen(.1,.15,.15); hits=core.filter(i => now[i]-floor[i]>8).length>core.length*.7?hits+1:0; }
-      } else { const src=ctx.createBufferSource(); g=ctx.createGain(); src.buffer=Room.noise(ctx); src.loop=true; g.gain.setValueAtTime(0,ctx.currentTime); g.gain.linearRampToValueAtTime(1,ctx.currentTime+1.5); src.connect(g).connect(ctx.destination); src.start(); }
+      } else if (NATIVE) await NATIVE.call("audioNoise");
+      else { const src=ctx.createBufferSource(); g=ctx.createGain(); src.buffer=Room.noise(ctx); src.loop=true; g.gain.setValueAtTime(0,ctx.currentTime); g.gain.linearRampToValueAtTime(1,ctx.currentTime+1.5); src.connect(g).connect(ctx.destination); src.start(); }
       loud=false;
       msg.textContent="Je mesure. Bouge lentement le téléphone autour de ta tête…"; await sleep(2600); stopIf();
-      if (S.src===1) { const f=await ask(OP.A2DP); stopIf(); if (f?.data.length && f.data[0]!==0x0D) throw new Error(IOS?"Le souffle ne sort pas de l'enceinte. Relie l'autre appareil à l'enceinte en Bluetooth, puis recommence.":"Le souffle ne sort pas de l'enceinte. Relie d'abord ce téléphone à l'enceinte dans les réglages Bluetooth, puis recommence."); }
+      if (S.src===1) { const f=await ask(OP.A2DP); stopIf(); if (f?.data.length && f.data[0]!==0x0D) throw new Error(ext?"Le souffle ne sort pas de l'enceinte. Relie l'autre appareil à l'enceinte en Bluetooth, puis recommence.":"Le souffle ne sort pas de l'enceinte. Relie d'abord ce téléphone à l'enceinte dans les réglages Bluetooth, puis recommence."); }
       level=await listen(12,.15,1); g?.gain.linearRampToValueAtTime(0,ctx.currentTime+.2); await sleep(250); stopIf();
     }
     if (loud) throw new Error("Le micro sature. Baisse un peu le volume, puis recommence.");
     res=Room.solve(level,floor); if (!res) throw new Error("Le souffle ne dépasse pas assez le bruit de la pièce. Monte le volume ou rapproche-toi, puis recommence.");
   } catch (e) { fail=e.message; }
-  finally { stream?.getTracks().forEach(t => t.stop()); ctx?.close(); try { if (navigator.audioSession) navigator.audioSession.type="auto"; } catch {}
+  finally { if (NATIVE&&!demo) await NATIVE.call("audioStop").catch(() => {}); stream?.getTracks().forEach(t => t.stop()); ctx?.close(); try { if (navigator.audioSession) navigator.audioSession.type="auto"; } catch {}
     // Retour à l'égaliseur d'avant la mesure, quoi qu'il arrive.
     if (live()) { if (was.custom) { bypass=false; pushEq(); } else if (store.custom && !demo) setPreset(was.eq in PRE?was.eq:0); } else { store.custom=was.custom; bypass=false; } draw(); }
   if (run!==calRun) return;
+  if (noRoute) return calView("Mesure impossible",[para(fail)],"Utiliser un second appareil",() => { extAsked=true; calIntro(); });
   if (fail) return calView("Mesure impossible",[para(fail)],"Recommencer",calIntro);
   if (!res.gains.some(Boolean)) return calView("Rien à corriger",[plot(res),para("La mesure ne montre pas de défaut net que l'égaliseur puisse corriger. Le reste se joue sur le placement.")],"",null,"Fermer");
   const key=document.createElement("div"); key.className="key"; key.innerHTML='<span><i class="m"></i>Mesuré</span><span><i></i>Après correction (estimé)</span>';
-  calView("Correction proposée",[plot(res),key,...(IOS&&!demo?[para("Tu peux arrêter le souffle.")]:[]),para("Réglages : "+res.gains.map((g,i) => g?db(g)+" dB à "+hz(res.freqs[i]):"").filter(Boolean).join(", ")+". Le profil « Ma pièce » sera enregistré.")],"Appliquer",() => { store.profiles["Ma pièce"]=curveOf(res.gains,res.freqs); setGains(res.gains,res.freqs); $("cal").close(); toast("Compare avec le bouton « Sans correction »"); });
+  calView("Correction proposée",[plot(res),key,...(ext?[para("Tu peux arrêter le souffle.")]:[]),para("Réglages : "+res.gains.map((g,i) => g?db(g)+" dB à "+hz(res.freqs[i]):"").filter(Boolean).join(", ")+". Le profil « Ma pièce » sera enregistré.")],"Appliquer",() => { store.profiles["Ma pièce"]=curveOf(res.gains,res.freqs); setGains(res.gains,res.freqs); $("cal").close(); toast("Compare avec le bouton « Sans correction »"); });
 }
 function plot({before,after,good}) {
   const s=el("svg",{viewBox:"0 0 340 190",role:"img","aria-label":"Réponse mesurée et estimation après correction"}), px=f => 14+Math.log2(f/63)/7.2*312, py=v => 84-Math.max(-12,Math.min(12,v))*6;
@@ -675,10 +689,10 @@ on("off",async () => { if (await dialog({title:"Éteindre l'enceinte ?",body:"Au
 on("pair",async () => { if (await dialog({title:"Passer en mode appairage ?",body:"L'appareil qui joue du son sera déconnecté, et l'appli perdra l'enceinte une à deux minutes.",ok:"Appairer"})) { leaving="pair"; await ask(OP.PAIR,[],false); setTimeout(() => leaving==="pair" && live() && (link?.close(),lost()),1500); } });
 on("rename",async () => { const n=$("name").value.trim(), b=[...new TextEncoder().encode(n)]; if (!b.length||b.length>30) return toast("Le nom doit faire de 1 à 30 octets (un accent en compte 2)."); await ask(OP.NAME_SET,b); await sleep(500); const f=await ask(OP.NAME); if (f) S.name=utf(f.data); draw(); toast(S.name===n?"Nom changé":"L'enceinte n'a pas pris le nouveau nom."); });
 $("tone").onchange=async e => { const v=e.target.checked; S.tone=v; await ask(OP.TONE_SET,[v?1:0]); await sleep(500); const f=await ask(OP.TONE); if (f?.data.length) S.tone=f.data[0]===1; draw(); };
-on("export",() => { const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"r990bt",version:2,profiles:store.profiles,scenes:store.scenes},null,2)],{type:"application/json"})); a.download="r990bt-reglages.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href),5000); });
+on("export",() => { const txt=JSON.stringify({app:"r990bt",version:2,profiles:store.profiles,scenes:store.scenes},null,2); if (NATIVE) return NATIVE.call("share",{name:"r990bt-reglages.json",text:txt}); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([txt],{type:"application/json"})); a.download="r990bt-reglages.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href),5000); });
 on("import",() => $("file").click());
 $("file").onchange=async e => { const f=e.target.files[0]; e.target.value=""; if (!f) return; try { const o=JSON.parse(await f.text()); if (o?.app!=="r990bt") throw 0; const c=cleanStore(o); Object.assign(store.profiles,c.profiles); const seen=new Set(c.scenes.map(s => s.name)); store.scenes=[...store.scenes.filter(s => !seen.has(s.name)),...c.scenes]; save(); draw(); toast(`Importé : ${Object.keys(c.profiles).length} profil(s), ${c.scenes.length} scène(s)`); } catch { toast("Ce fichier n'est pas une sauvegarde de cette appli."); } };
-on("copylog",async () => { try { await navigator.clipboard.writeText(logs.join("\n")); toast("Journal copié"); } catch { getSelection().selectAllChildren($("log")); toast("Sélectionné : copie avec Ctrl+C"); } });
+on("copylog",async () => { try { if (NATIVE) await NATIVE.call("copy",{text:logs.join("\n")}); else await navigator.clipboard.writeText(logs.join("\n")); toast("Journal copié"); } catch { getSelection().selectAllChildren($("log")); toast("Sélectionné : copie avec Ctrl+C"); } });
 document.querySelectorAll("details").forEach(d => d.addEventListener("toggle",drawLog));
 document.addEventListener("keydown",e => {
   if (!live()||e.ctrlKey||e.altKey||e.metaKey||$("dlg").open||$("cal").open||e.target.closest("input,select,pre")) return; const k=e.key.toLowerCase();
@@ -688,8 +702,9 @@ document.addEventListener("keydown",e => {
 });
 document.addEventListener("visibilitychange",() => { if (document.hidden) return; if (live()) { if (!demo && device && !device.gatt.connected) { link?.close(); lost(); } else poll(); } else if (resume && S.phase==="off") { resume=false; connect(); } });
 buildDial(); buildEq(); tab("a");
-const seeBle=() => $("build").textContent="Version 4, Bluetooth web "+(navigator.bluetooth?"disponible":"absent")+". "; seeBle(); setTimeout(seeBle,3000);
+const seeBle=() => $("build").textContent=NATIVE?"Appli iPhone 1.0. ":"Version 5, Bluetooth web "+(navigator.bluetooth?"disponible":"absent")+". "; seeBle(); setTimeout(seeBle,3000);
 status("Non connectée");
+if (NATIVE) { $("lead").textContent="Appuie sur Connecter : l'appli trouve l'enceinte toute seule."; navigator.bluetooth.getDevices().then(d => { if (d.length && S.phase==="off") connect(); }).catch(() => {}); }
 if (location.protocol.startsWith("http")) { for (const [r,h] of [["manifest","manifest.webmanifest"],["icon","icon-192.png"],["apple-touch-icon","icon-192.png"]]) { const l=document.createElement("link"); l.rel=r; l.href=h; document.head.append(l); } navigator.serviceWorker?.register("sw.js").catch(() => {}); }
 })(); // fin portée isolée
 </script>

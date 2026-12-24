@@ -1,0 +1,50 @@
+name: Appli iPhone
+on:
+  push:
+    branches: [main, iphone]
+    paths: ["ios/**", "index.html", ".github/workflows/iphone.yml"]
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: {group: "iphone-${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && cd ios && xcodegen generate && xcodebuild -version
+      - name: Test de la mesure
+        run: xcrun swiftc -O ios/Sources/Meter.swift ios/Tests/main.swift -o /tmp/meter && /tmp/meter
+      - name: Compiler l'IPA
+        run: |
+          cd ios
+          xcodebuild -project R990BT.xcodeproj -scheme R990BT -configuration Release -sdk iphoneos -destination generic/platform=iOS -derivedDataPath /tmp/dev CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p /tmp/ipa/Payload && cp -R /tmp/dev/Build/Products/Release-iphoneos/R990BT.app /tmp/ipa/Payload/
+          test -f /tmp/ipa/Payload/R990BT.app/index.html && test -f /tmp/ipa/Payload/R990BT.app/Assets.car
+          plutil -p /tmp/ipa/Payload/R990BT.app/Info.plist | grep -E "Usage|Identifier|MinimumOS|ShortVersion"
+          cd /tmp/ipa && zip -qry "$GITHUB_WORKSPACE/R990BT.ipa" Payload && ls -l "$GITHUB_WORKSPACE/R990BT.ipa"
+      - name: Essai dans le simulateur
+        run: |
+          cd ios
+          xcodebuild -project R990BT.xcodeproj -scheme R990BT -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim CODE_SIGNING_ALLOWED=NO -quiet build
+          ID=$(xcrun simctl list devices available | grep -E "iPhone" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
+          B=io.github.lucienbaz1.r990bt
+          xcrun simctl install "$ID" /tmp/sim/Build/Products/Debug-iphonesimulator/R990BT.app
+          xcrun simctl privacy "$ID" grant microphone $B || true
+          SIMCTL_CHILD_R990_TEST=1 xcrun simctl launch "$ID" $B
+          D=$(xcrun simctl get_app_container "$ID" $B data)
+          for i in $(seq 40); do [ -f "$D/Documents/test.txt" ] && break; sleep 2; done
+          xcrun simctl io "$ID" screenshot /tmp/ecran.png
+          cat "$D/Documents/test.txt"; grep -q '"demo":"Démonstration' "$D/Documents/test.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: ecran, path: /tmp/ecran.png, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        with: {name: R990BT-ipa, path: R990BT.ipa}
+      - name: Publier
+        if: github.ref == 'refs/heads/main'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release view iphone >/dev/null 2>&1 || gh release create iphone --title "Appli iPhone R990BT" --notes "Fichier à installer avec Sideloadly. Mode d'emploi : ios/README.md"
+          gh release upload iphone R990BT.ipa --clobber
