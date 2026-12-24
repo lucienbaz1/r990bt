@@ -14,6 +14,8 @@ Ouvre **https://lucienbaz1.github.io/r990bt/** dans Chrome sur Android (Bluefy s
 
 L'onglet **Son** propose des corrections par défaut ressenti, et une calibration : l'enceinte joue un souffle, le micro du téléphone mesure, l'appli calcule six bandes. Un micro de téléphone est approximatif : l'appli ne remonte jamais la bande la plus grave et laisse la plus aiguë à plat. La mesure reste dans le téléphone.
 
+Sur iPhone, iOS coupe la sortie Bluetooth de la page dès que le micro écoute : le souffle se joue alors depuis un second appareil relié à l'enceinte, avec `souffle.html`.
+
 ## Code
 
 Tout est dans `index.html`, en six parties : protocole (`Proto`), transports Bluetooth et démo, session, commandes, interface, calibration (`Room`).
